@@ -5,6 +5,7 @@
 #include <string.h>
 #include <Wire.h>
 #include <Adafruit_HTU21DF.h>
+#include <hp_BH1750.h>
 
 #include "NetworkConfig.h"
 
@@ -13,20 +14,27 @@ EthernetUDP Udp;
 
 Adafruit_HTU21DF htu = Adafruit_HTU21DF();
 
+hp_BH1750 BH1750;       //  create the sensor
+
 unsigned long lastSent = 0;
 
 const int tempSensorPin = A0;
 
 unsigned long int humidityReadId = 1;
 unsigned long int temperatureReadId = 1;
+unsigned long int luxReadId = 1;
 
 void setup() {
+  Wire.begin();
+
   Serial.begin(115200);
   while (!Serial) {
     ; // Wait for serial port to connect (needed for native USB boards)
   }
 
   Serial.println(F("Initializing Ethernet..."));
+
+  scanI2CBus();
 
   // Try to configure using DHCP (dynamic IP allocation)
   // if (Ethernet.begin(mac) == 0) {
@@ -35,6 +43,13 @@ void setup() {
   // }
 
   //
+
+  bool avail = BH1750.begin(BH1750_TO_GROUND);// init the sensor with address pin connetcted to ground
+                                              // result (bool) wil be be "false" if no sensor found
+  if (!avail) {
+    Serial.println(F("No BH1750 sensor found!"));                                
+  }
+
   Ethernet.init(10);
   Ethernet.begin(mac, ip, dnsServer, gateway, subnet);
 
@@ -72,6 +87,9 @@ void loop() {
     float cTemp_HTU21D = htu.readTemperature();
     float humidity_HTU21D = htu.readHumidity();
 
+    BH1750.start();   //starts a measurement
+    float lux_BH1750 = BH1750.getLux();  //  waits until a conversion finished
+
     Serial.println(F("HTU21D Temp C:"));
     Serial.println(cTemp_HTU21D);
     Serial.println(F("HTU21D Humidity:"));
@@ -81,6 +99,9 @@ void loop() {
 
     Serial.println(F("HTU21D Temp F:"));
     Serial.println(fTemp_HTU21D);
+
+    Serial.println("BH1750 Lux:");
+    Serial.println(lux_BH1750);
 
     Serial.print(F("Sending packets to "));
     Serial.print(targetIP);
@@ -136,6 +157,23 @@ void loop() {
       Serial.println(F("HTU21D Humidity - error sending packet."));
     }
     humidityReadId++;
+
+    // BH1750 lux message
+    snprintf(messageBuffer, sizeof(messageBuffer), "V1|node-%u|%lu|BH1750_READ|lux|", nodeIpLastOctet, luxReadId);
+
+    dtostrf(lux_BH1750, 0, 2,
+        messageBuffer + strlen(messageBuffer));
+
+    Serial.println(messageBuffer);
+
+    Udp.beginPacket(targetIP, targetPort);
+    Udp.write(messageBuffer);
+    if (Udp.endPacket() == 1) {
+      Serial.println(F("BH1750 Lux - packet sent successfully."));
+    } else {
+      Serial.println(F("BH1750 Lux - error sending packet."));
+    }
+    luxReadId++;
   }
 
   delay(5);
@@ -175,4 +213,19 @@ float getTempF_TMP36() {
 
 float convertCelsiusToFarenheit(float tempC) {
   return tempC * 9/5 + 32;
+}
+
+void scanI2CBus() {
+    Serial.println(F("Scanning I2C bus..."));
+
+    for (byte address = 8; address < 120; address++) {
+        Wire.beginTransmission(address);
+
+        if (Wire.endTransmission() == 0) {
+            Serial.print(F("Device found at 0x"));
+            Serial.println(address, HEX);
+        }
+    }
+
+    Serial.println(F("Scan complete."));
 }
