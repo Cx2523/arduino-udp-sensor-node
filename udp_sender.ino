@@ -6,6 +6,7 @@
 #include <Wire.h>
 #include <Adafruit_HTU21DF.h>
 #include <hp_BH1750.h>
+#include "Adafruit_SGP40.h"
 
 #include "NetworkConfig.h"
 
@@ -15,6 +16,9 @@ EthernetUDP Udp;
 Adafruit_HTU21DF htu = Adafruit_HTU21DF();
 
 hp_BH1750 BH1750;       //  create the sensor
+
+Adafruit_SGP40 sgp;
+uint16_t raw;
 
 unsigned long lastSent = 0;
 
@@ -32,7 +36,7 @@ void setup() {
     ; // Wait for serial port to connect (needed for native USB boards)
   }
 
-  Serial.println(F("Initializing Ethernet..."));
+  // Serial.println(F("Initializing Ethernet..."));
 
   scanI2CBus();
 
@@ -47,7 +51,12 @@ void setup() {
   bool avail = BH1750.begin(BH1750_TO_GROUND);// init the sensor with address pin connetcted to ground
                                               // result (bool) wil be be "false" if no sensor found
   if (!avail) {
-    Serial.println(F("No BH1750 sensor found!"));                                
+    // Serial.println(F("No BH1750 sensor found!"));                                
+  }
+
+  if (! sgp.begin()){
+    Serial.println("Sensor not found :(");
+    while (1);
   }
 
   Ethernet.init(10);
@@ -56,15 +65,15 @@ void setup() {
   // Start the UDP socket
   Udp.begin(localPort);
 
-  Serial.print(F("Arduino IP address: "));
-  Serial.println(Ethernet.localIP());
+  // Serial.print(F("Arduino IP address: "));
+  // Serial.println(Ethernet.localIP());
 
   if (!htu.begin()) {
-    Serial.println(F("HTU21D not found!"));
+    // Serial.println(F("HTU21D not found!"));
     while (1);
   }
 
-  Serial.println(F("HTU21D initialized."));
+  // Serial.println(F("HTU21D initialized."));
 }
 
 void loop() {
@@ -89,24 +98,30 @@ void loop() {
 
     BH1750.start();   //starts a measurement
     float lux_BH1750 = BH1750.getLux();  //  waits until a conversion finished
+  
+    raw = sgp.measureRaw();
 
-    Serial.println(F("HTU21D Temp C:"));
-    Serial.println(cTemp_HTU21D);
-    Serial.println(F("HTU21D Humidity:"));
-    Serial.println(humidity_HTU21D);
+    Serial.print("Measurement: ");
+    Serial.println(raw);
+    delay(1000);
+
+    // Serial.println(F("HTU21D Temp C:"));
+    // Serial.println(cTemp_HTU21D);
+    // Serial.println(F("HTU21D Humidity:"));
+    // Serial.println(humidity_HTU21D);
 
     float fTemp_HTU21D = convertCelsiusToFarenheit(cTemp_HTU21D);
 
-    Serial.println(F("HTU21D Temp F:"));
-    Serial.println(fTemp_HTU21D);
+    // Serial.println(F("HTU21D Temp F:"));
+    // Serial.println(fTemp_HTU21D);
 
-    Serial.println("BH1750 Lux:");
-    Serial.println(lux_BH1750);
+    // Serial.println("BH1750 Lux:");
+    // Serial.println(lux_BH1750);
 
-    Serial.print(F("Sending packets to "));
-    Serial.print(targetIP);
-    Serial.print(F(" on port "));
-    Serial.println(targetPort);
+    // Serial.print(F("Sending packets to "));
+    // Serial.print(targetIP);
+    // Serial.print(F(" on port "));
+    // Serial.println(targetPort);
 
     // TMP36 temperature message
     // snprintf(messageBuffer, sizeof(messageBuffer), "V1|node-%u|1042|TMP36_READ|temp_f|", nodeIpLastOctet);
@@ -130,7 +145,7 @@ void loop() {
     dtostrf(fTemp_HTU21D, 0, 2,
         messageBuffer + strlen(messageBuffer));
 
-    Serial.println(messageBuffer);
+    // Serial.println(messageBuffer);
 
     Udp.beginPacket(targetIP, targetPort);
     Udp.write(messageBuffer);
@@ -152,9 +167,9 @@ void loop() {
     Udp.beginPacket(targetIP, targetPort);
     Udp.write(messageBuffer);
     if (Udp.endPacket() == 1) {
-      Serial.println(F("HTU21D Humidity - packet sent successfully."));
+      // Serial.println(F("HTU21D Humidity - packet sent successfully."));
     } else {
-      Serial.println(F("HTU21D Humidity - error sending packet."));
+      // Serial.println(F("HTU21D Humidity - error sending packet."));
     }
     humidityReadId++;
 
@@ -169,9 +184,9 @@ void loop() {
     Udp.beginPacket(targetIP, targetPort);
     Udp.write(messageBuffer);
     if (Udp.endPacket() == 1) {
-      Serial.println(F("BH1750 Lux - packet sent successfully."));
+      // Serial.println(F("BH1750 Lux - packet sent successfully."));
     } else {
-      Serial.println(F("BH1750 Lux - error sending packet."));
+      // Serial.println(F("BH1750 Lux - error sending packet."));
     }
     luxReadId++;
   }
@@ -180,43 +195,43 @@ void loop() {
 }
 
 
-float getTempF_TMP36() {
-  // 1. Get the raw analog reading (0 to 1023)
-  int reading = analogRead(tempSensorPin);  
+// float getTempF_TMP36() {
+//   // 1. Get the raw analog reading (0 to 1023)
+//   int reading = analogRead(tempSensorPin);  
 
-  // 2. Convert the raw reading to voltage (assuming a 5V Arduino power supply)
-  // For 3.3V Arduinos (like the Due or ESP32), change 5.0 to 3.3
-  float voltage = reading * 5.0;
-  voltage /= 1024.0; 
+//   // 2. Convert the raw reading to voltage (assuming a 5V Arduino power supply)
+//   // For 3.3V Arduinos (like the Due or ESP32), change 5.0 to 3.3
+//   float voltage = reading * 5.0;
+//   voltage /= 1024.0; 
 
-  // 3. Convert voltage to Celsius
-  // The TMP36 has a 500mV (0.5V) offset and changes by 10mV per degree Celsius
-  float temperatureC = (voltage - 0.5) * 100.0; 
+//   // 3. Convert voltage to Celsius
+//   // The TMP36 has a 500mV (0.5V) offset and changes by 10mV per degree Celsius
+//   float temperatureC = (voltage - 0.5) * 100.0; 
 
-  // 4. Convert Celsius to Fahrenheit
-  float temperatureF = (temperatureC * 9.0 / 5.0) + 32.0;
+//   // 4. Convert Celsius to Fahrenheit
+//   float temperatureF = (temperatureC * 9.0 / 5.0) + 32.0;
 
-  // 5. Print the results to the Serial Monitor
-  Serial.print(F("Voltage: "));
-  Serial.print(voltage);
-  Serial.print(F(" V | "));
+//   // 5. Print the results to the Serial Monitor
+//   // Serial.print(F("Voltage: "));
+//   // Serial.print(voltage);
+//   // Serial.print(F(" V | "));
 
-  Serial.print(F("Temp: "));
-  Serial.print(temperatureC);
-  Serial.print(F(" °C | "));
+//   // Serial.print(F("Temp: "));
+//   // Serial.print(temperatureC);
+//   // Serial.print(F(" °C | "));
 
-  Serial.print(temperatureF);
-  Serial.println(F(" °F"));
+//   // Serial.print(temperatureF);
+//   // Serial.println(F(" °F"));
 
-  return temperatureF;
-}
+//   return temperatureF;
+// }
 
 float convertCelsiusToFarenheit(float tempC) {
   return tempC * 9/5 + 32;
 }
 
 void scanI2CBus() {
-    Serial.println(F("Scanning I2C bus..."));
+    // Serial.println(F("Scanning I2C bus..."));
 
     for (byte address = 8; address < 120; address++) {
         Wire.beginTransmission(address);
